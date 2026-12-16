@@ -11,6 +11,8 @@ internal static class CedModIntegration
 {
     private static bool _patched;
 
+    private static Harmony _harmony;
+
     internal static void Initialise()
     {
         if (_patched)
@@ -70,8 +72,6 @@ internal static class CedModIntegration
 
         return null;
     }
-    
-    private static Harmony _harmony;
 
     private static bool ApplyPatch(Type autoban)
     {

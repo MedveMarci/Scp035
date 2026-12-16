@@ -1,66 +1,41 @@
 using System.Collections.Generic;
+using MER.Features.Objects;
 using UnityEngine;
 
 namespace Scp035.Features;
 
 internal static class MaskRegistry
 {
-    private const float ClaimGuardSeconds = 1f;
+    private static readonly Dictionary<SchematicObject, int> Dropped = new();
 
-    private const float DeathDropGraceSeconds = 2f;
+    internal static int NewMaskLives => Mathf.Max(1, Scp035.Singleton.Config.MaxLifetimePerMask) - 1;
 
-    private static readonly Dictionary<ushort, int> Lives = new();
-    private static readonly Dictionary<ushort, float> ClaimGuards = new();
-    private static readonly Dictionary<ushort, float> DeathDrops = new();
-
-    internal static bool IsMask(ushort serial)
+    internal static void Drop(Vector3 position, float yaw, int lives)
     {
-        return Lives.ContainsKey(serial);
+        Vector3 floor = Physics.Raycast(position, Vector3.down, out RaycastHit hit, 3f, 1) ? hit.point : position + Vector3.down * 0.95f;
+
+        SchematicObject mask = MaskSchematic.Spawn(floor + Vector3.up * 0.09f, Quaternion.Euler(-90f, yaw, 0f));
+        if (mask != null)
+            Dropped[mask] = lives;
     }
 
-    internal static bool TryGetLives(ushort serial, out int lives)
+    internal static bool TryTake(SchematicObject mask, out int lives)
     {
-        return Lives.TryGetValue(serial, out lives);
-    }
-
-    internal static void SetLives(ushort serial, int lives)
-    {
-        Lives[serial] = lives;
-    }
-
-    internal static void Forget(ushort serial)
-    {
-        Lives.Remove(serial);
-    }
-
-    internal static bool TryBeginClaim(ushort serial)
-    {
-        float now = Time.time;
-        if (ClaimGuards.TryGetValue(serial, out float busyUntil) && now < busyUntil)
+        if (mask == null || !Dropped.TryGetValue(mask, out lives))
+        {
+            lives = 0;
             return false;
+        }
 
-        ClaimGuards[serial] = now + ClaimGuardSeconds;
+        Dropped.Remove(mask);
         return true;
-    }
-
-    internal static void AllowDeathDrop(ushort serial)
-    {
-        DeathDrops[serial] = Time.time + DeathDropGraceSeconds;
-    }
-
-    internal static bool ConsumeDeathDrop(ushort serial)
-    {
-        if (!DeathDrops.TryGetValue(serial, out float validUntil))
-            return false;
-
-        DeathDrops.Remove(serial);
-        return Time.time <= validUntil;
     }
 
     internal static void Clear()
     {
-        Lives.Clear();
-        ClaimGuards.Clear();
-        DeathDrops.Clear();
+        foreach (SchematicObject mask in Dropped.Keys)
+            MaskSchematic.Destroy(mask);
+
+        Dropped.Clear();
     }
 }

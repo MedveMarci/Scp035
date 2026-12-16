@@ -13,7 +13,7 @@ public sealed class SpawnScp035Command : ICommand, IUsageProvider
 {
     public string Command => "spawnscp035";
 
-    public string[] Aliases { get; } = [];
+    public string[] Aliases { get; } = ["scp035"];
 
     public string Description => "SCP-035 Spawn Command";
 

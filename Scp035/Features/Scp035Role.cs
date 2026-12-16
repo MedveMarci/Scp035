@@ -2,12 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using CustomPlayerEffects;
+using InventorySystem.Items;
 using InventorySystem.Items.Autosync;
 using InventorySystem.Items.Scp1509;
-using InventorySystem.Items.Usables.Scp1344;
 using LabApi.Features.Wrappers;
 using LabApi.Loader.Features.Yaml;
 using MEC;
+using MER.Features.Objects;
 using Mirror;
 using PlayerRoles;
 using Scp035.ApiFeatures;
@@ -19,7 +20,6 @@ using UncomplicatedCustomRoles.Extensions;
 using UncomplicatedCustomRoles.Manager;
 using UnityEngine;
 using YamlDotNet.Serialization;
-using Scp1344Item = LabApi.Features.Wrappers.Scp1344Item;
 
 namespace Scp035.Features;
 #nullable enable
@@ -27,6 +27,8 @@ namespace Scp035.Features;
 public class Scp035Role : EventCustomRole
 {
     private CoroutineHandle _healthDrain;
+
+    private SchematicObject? _wornMask;
 
     [YamlIgnore] public override int Id { get; set; } = 35;
 
@@ -139,7 +141,9 @@ public class Scp035Role : EventCustomRole
 
     [YamlIgnore] public override bool IgnoreSpawnSystem { get; set; } = true;
 
-    [YamlIgnore] public Pickup? Pickup { get; set; }
+    [YamlIgnore] public SchematicObject? Mask { get; set; }
+
+    [YamlIgnore] public int MaskLives { get; set; }
 
     public Scp035Role? Clone()
     {
@@ -169,11 +173,8 @@ public class Scp035Role : EventCustomRole
         player.DisableEffect<SpawnProtected>();
 
         ApplyModules(role);
-        GiveMask(player);
+        WearMask(player);
         PlayPossessionEffect(player);
-
-        if (Scp035.Singleton.Config.EnablePlayerParticles)
-            Particles.Field(player.GameObject, new Color32(255, 0, 0, 255), new Vector3(0.5f, 0.5f, 0.5f), 0.1f, 30);
 
         StartHealthDrain(role);
 
@@ -186,8 +187,8 @@ public class Scp035Role : EventCustomRole
 
         Timing.KillCoroutines(_healthDrain);
 
-        if (role.Player != null)
-            Particles.Stop(role.Player.GameObject);
+        MaskSchematic.Destroy(_wornMask);
+        _wornMask = null;
 
         Scp035Manager.Release(this);
 
@@ -232,35 +233,38 @@ public class Scp035Role : EventCustomRole
             role.AddModule(typeof(ColorfulRaName), new Dictionary<string, object> { { "color", remoteAdminColor! } });
     }
 
-    private void GiveMask(Player player)
+    internal void DropMask(Player player, bool lastScpAlive)
     {
-        Pickup? source = Pickup;
-        Pickup = null;
+        if (lastScpAlive)
+            MaskLives = 0;
 
-        Item? mask = null;
-
-        if (source is { IsDestroyed: false })
+        if (MaskLives <= 0)
         {
-            mask = player.AddItem(source);
-
-            source.Destroy();
-        }
-
-        mask ??= player.AddItem(ItemType.SCP1344);
-
-        if (mask == null)
-        {
-            LogManager.Error($"Failed to give the SCP-1344 to {player.Nickname}.");
+            LogManager.Debug($"SCP-035 ({player.Nickname}) died for good, playing the termination announcement.");
+            AllowTerminationAnnouncement(player);
             return;
         }
 
-        if (mask is Scp1344Item scp1344)
-            scp1344.Status = Scp1344Status.Active;
+        LogManager.Debug($"SCP-035 ({player.Nickname}) died; the mask was dropped with {MaskLives} host change(s) left.");
+        MaskRegistry.Drop(player.Position, player.Rotation.eulerAngles.y, MaskLives);
+    }
 
-        if (!MaskRegistry.IsMask(mask.Serial))
-            MaskRegistry.SetLives(mask.Serial, Math.Max(1, Scp035.Singleton.Config.MaxLifetimePerMask) - 1);
+    private void WearMask(Player player)
+    {
+        SchematicObject? mask = Mask;
+        Mask = null;
 
-        LogManager.Debug($"{player.Nickname} now carries mask {mask.Serial} with " + $"{(MaskRegistry.TryGetLives(mask.Serial, out int lives) ? lives.ToString() : "0")} host change(s) left.");
+        if (mask == null)
+            mask = MaskSchematic.Spawn(player.Position, player.Rotation);
+
+        if (mask == null)
+            return;
+
+        MaskSchematic.Wear(mask, player, false);
+        MaskSchematic.HideFrom(mask, player);
+        _wornMask = mask;
+
+        LogManager.Debug($"{player.Nickname} now wears the mask with {MaskLives} host change(s) left.");
     }
 
     private static void PlayPossessionEffect(Player player)
@@ -269,12 +273,7 @@ public class Scp035Role : EventCustomRole
 
         if (player.IsInventoryFull)
         {
-            Item? spare = player.Items.FirstOrDefault(item => item.Type != ItemType.SCP1344);
-            if (spare == null)
-            {
-                LogManager.Debug("The inventory is full of masks, skipping the possession effect.");
-                return;
-            }
+            Item spare = player.Items.First();
 
             displaced = spare.Type;
             player.RemoveItem(spare);

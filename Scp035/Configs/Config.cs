@@ -10,7 +10,7 @@ public sealed class Config
     [Description("Whether or not is the plugin is in debug mode?")]
     public bool Debug { get; set; } = false;
 
-    [Description("Whether to disable SCP-035 spawning at the start of the round.\n# Players still can become SCP-035 by going to his chamber (SCP-173) and picking up the SCP-1344.")]
+    [Description("Whether to disable SCP-035 spawning at the start of the round.\n# Players still can become SCP-035 by going to his chamber (SCP-173) and picking up the mask from the pedestal.")]
     public bool DisableSpawning { get; set; } = false;
 
     [Description("Whether to disable SCP-035's Locker spawning at the start of the round.\n# This takes effect only if 'DisableSpawning' is set to true.")]
@@ -24,15 +24,6 @@ public sealed class Config
 
     [Description("Whether SCP-035 can only be selected from SCP players.")]
     public bool SelectFromScps { get; set; } = false;
-
-    [Description("Whether to enable particle effects for SCP-035 Item.")]
-    public bool EnableParticles { get; set; } = true;
-
-    [Description("Whether to enable particle effects for SCP-035 Player.")]
-    public bool EnablePlayerParticles { get; set; } = false;
-
-    [Description("How many particles a single particle effect keeps alive at once.\n# Lower values are cheaper for the server and the clients. Allowed range: 1 - 32.")]
-    public int ParticleDensity { get; set; } = 4;
 
     [Description("Maximum lifetime (uses) of SCP-035 per mask.\n# Minimum is 1; any value below 1 is treated as 1.")]
     public int MaxLifetimePerMask { get; set; } = 3;
@@ -77,7 +68,6 @@ public sealed class Config
     {
         SpawnChance = Mathf.Clamp(SpawnChance, 0, 100);
         MinimumPlayers = Mathf.Max(MinimumPlayers, 0);
-        ParticleDensity = Mathf.Clamp(ParticleDensity, 1, 32);
         MaxLifetimePerMask = Mathf.Max(MaxLifetimePerMask, 1);
         HealthDrainAmount = Mathf.Max(HealthDrainAmount, 0f);
 

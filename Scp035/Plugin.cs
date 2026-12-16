@@ -14,7 +14,7 @@ namespace Scp035;
 
 public sealed class Scp035 : Plugin<Config>
 {
-    private static readonly Version MinimumUcrVersion = new(9, 6, 0);
+    private static readonly Version MinimumUcrVersion = new(9, 8, 0, 1);
     private readonly Scp035EventHandler _eventHandler = new();
     private bool _hooked;
 
@@ -26,7 +26,7 @@ public sealed class Scp035 : Plugin<Config>
 
     public override string Author => "MedveMarci";
 
-    public override Version Version => new(2, 1, 0);
+    public override Version Version => new(2, 2, 0, 1);
 
     public override Version RequiredApiVersion => LabApiProperties.CurrentVersion;
 
@@ -54,6 +54,7 @@ public sealed class Scp035 : Plugin<Config>
 
         RoleAssigner.OnPlayersSpawned += Scp035Manager.OnPlayersSpawned;
         CustomHandlersManager.RegisterEventsHandler(_eventHandler);
+        MaskSchematic.Register();
         _hooked = true;
     }
 
@@ -63,13 +64,13 @@ public sealed class Scp035 : Plugin<Config>
         {
             RoleAssigner.OnPlayersSpawned -= Scp035Manager.OnPlayersSpawned;
             CustomHandlersManager.UnregisterEventsHandler(_eventHandler);
+            MaskSchematic.Unregister();
             CedModIntegration.Disable();
             _hooked = false;
         }
 
         Scp035Manager.Reset();
         MaskRegistry.Clear();
-        Particles.StopAll();
         MaskPedestal.Reset();
 
         Singleton = null;

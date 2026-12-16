@@ -1,8 +1,9 @@
+using InventorySystem.Items;
 using LabApi.Events.Arguments.Interfaces;
 using LabApi.Events.Arguments.PlayerEvents;
-using LabApi.Events.Arguments.ServerEvents;
 using LabApi.Events.CustomHandlers;
 using LabApi.Features.Wrappers;
+using MER.Features.Objects;
 using PlayerRoles;
 using Scp035.ApiFeatures;
 using Scp035.Configs;
@@ -21,7 +22,6 @@ internal sealed class Scp035EventHandler : CustomEventsHandler
 
         Scp035Manager.Reset();
         MaskRegistry.Clear();
-        Particles.StopAll();
         MaskPedestal.Reset();
 
         Scp035.Singleton.Config.Validate();
@@ -35,117 +35,29 @@ internal sealed class Scp035EventHandler : CustomEventsHandler
         MaskPedestal.Setup();
     }
 
-    public override void OnServerPickupCreated(PickupCreatedEventArgs ev)
-    {
-        Pickup pickup = ev.Pickup;
-        if (pickup == null || !MaskRegistry.TryGetLives(pickup.Serial, out int lives))
-            return;
-
-        if (pickup.Type != ItemType.SCP1344)
-        {
-            MaskRegistry.Forget(pickup.Serial);
-            return;
-        }
-
-        if (lives <= 0)
-        {
-            MaskRegistry.Forget(pickup.Serial);
-            Particles.Stop(pickup.GameObject);
-            pickup.Destroy();
-            return;
-        }
-
-        if (Scp035.Singleton.Config.EnableParticles)
-            MaskPedestal.Decorate(pickup);
-    }
-
     public override void OnPlayerDying(PlayerDyingEventArgs ev)
     {
         Player player = ev.Player;
-        if (player == null)
+        if (!ev.IsAllowed || player == null || !player.TryGetSummonedInstance(out SummonedCustomRole summoned) || summoned.Role is not Scp035Role role)
             return;
 
-        Item mask = FindCarriedMask(player);
-        if (mask == null)
-            return;
-
-        ushort serial = mask.Serial;
-
-        if (IsLastScpAlive(player))
-            MaskRegistry.SetLives(serial, 0);
-
-        MaskRegistry.TryGetLives(serial, out int lives);
-
-        MaskRegistry.AllowDeathDrop(serial);
-
-        if (lives > 0)
-        {
-            LogManager.Debug($"SCP-035 died; mask {serial} was dropped with {lives} host change(s) left.");
-            return;
-        }
-
-        LogManager.Debug($"SCP-035 died for good (mask {serial}), playing the termination announcement.");
-        Scp035Role.AllowTerminationAnnouncement(player);
-    }
-
-    public override void OnPlayerDroppingItem(PlayerDroppingItemEventArgs ev)
-    {
-        Item item = ev.Item;
-        if (item == null || !MaskRegistry.IsMask(item.Serial))
-            return;
-
-        if (item.Type != ItemType.SCP1344)
-        {
-            MaskRegistry.Forget(item.Serial);
-            return;
-        }
-
-        if (!MaskRegistry.ConsumeDeathDrop(item.Serial))
-            ev.IsAllowed = false;
+        role.DropMask(player, IsLastScpAlive(player));
     }
 
     public override void OnPlayerPickingUpItem(PlayerPickingUpItemEventArgs ev)
     {
-        if (!ev.IsAllowed || TryDeny(ev.Player, ev.Pickup, ev))
-            return;
+        if (ev.IsAllowed)
+            TryDeny(ev.Player, ev.Pickup, ev);
+    }
 
-        Player player = ev.Player;
-        Pickup pickup = ev.Pickup;
-        if (player == null || pickup == null)
-            return;
+    public override void OnPlayerSearchedToy(PlayerSearchedToyEventArgs ev)
+    {
+        TryClaim(ev.Player, ev.Interactable);
+    }
 
-        ushort serial = pickup.Serial;
-
-        if (MaskPedestal.IsClaimable && MaskPedestal.IsPedestalMask(serial))
-        {
-            ev.IsAllowed = false;
-
-            if (!MaskRegistry.TryBeginClaim(serial))
-                return;
-
-            if (Scp035Manager.Spawn(player, false, false, MaskPedestal.Detach()))
-                Scp035Manager.PlayPickupAnnouncement();
-            return;
-        }
-
-        if (!MaskRegistry.TryGetLives(serial, out int lives))
-            return;
-
-        if (pickup.Type != ItemType.SCP1344)
-        {
-            MaskRegistry.Forget(serial);
-            return;
-        }
-
-        ev.IsAllowed = false;
-
-        if (!MaskRegistry.TryBeginClaim(serial))
-            return;
-
-        MaskRegistry.SetLives(serial, lives - 1);
-        Particles.Stop(pickup.GameObject);
-        if (Scp035Manager.Spawn(player, false, false, pickup))
-            Scp035Manager.PlayPickupAnnouncement();
+    public override void OnPlayerInteractedToy(PlayerInteractedToyEventArgs ev)
+    {
+        TryClaim(ev.Player, ev.Interactable);
     }
 
     public override void OnPlayerSearchingPickup(PlayerSearchingPickupEventArgs ev)
@@ -201,13 +113,21 @@ internal sealed class Scp035EventHandler : CustomEventsHandler
         player.SendHint(text, settings.BlockedHintDuration);
     }
 
-    private static Item FindCarriedMask(Player player)
+    private static void TryClaim(Player player, InteractableToy interactable)
     {
-        foreach (Item item in player.Items)
-            if (item.Type == ItemType.SCP1344 && MaskRegistry.IsMask(item.Serial))
-                return item;
+        SchematicObject mask = interactable?.GameObject.GetComponentInParent<SchematicObject>();
+        if (mask == null || player == null || Scp035Manager.IsScp035(player))
+            return;
 
-        return null;
+        if (MaskPedestal.IsClaimable && MaskPedestal.Mask == mask)
+        {
+            if (Scp035Manager.Spawn(player, false, false, MaskPedestal.Detach()))
+                Scp035Manager.PlayPickupAnnouncement();
+            return;
+        }
+
+        if (MaskRegistry.TryTake(mask, out int lives) && Scp035Manager.Spawn(player, false, false, mask, lives - 1))
+            Scp035Manager.PlayPickupAnnouncement();
     }
 
     private static bool IsLastScpAlive(Player dying)

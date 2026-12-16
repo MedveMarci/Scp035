@@ -1,7 +1,6 @@
-using System.Linq;
 using LabApi.Features.Wrappers;
-using MapGeneration.Distributors;
 using MEC;
+using MER.Features.Objects;
 using Mirror;
 using Scp035.ApiFeatures;
 using UnityEngine;
@@ -15,15 +14,15 @@ internal static class MaskPedestal
 {
     private static Locker _pedestal;
 
-    internal static Pickup Pickup { get; private set; }
+    internal static SchematicObject Mask { get; private set; }
 
     internal static bool IsClaimable { get; set; }
 
     internal static bool TryGetFocusPoint(out Vector3 point)
     {
-        if (Pickup is { IsDestroyed: false })
+        if (Mask != null)
         {
-            point = Pickup.Position;
+            point = Mask.Position;
             return true;
         }
 
@@ -36,47 +35,31 @@ internal static class MaskPedestal
         return Scp035Location.TryGetPedestalPosition(out point);
     }
 
-    internal static bool IsPedestalMask(ushort serial)
-    {
-        return Pickup is { IsDestroyed: false } && Pickup.Serial == serial;
-    }
-
     internal static void Open()
     {
         _pedestal?.OpenAllChambers();
     }
 
-    internal static void ClearPickup()
+    internal static void ClearMask()
     {
         IsClaimable = false;
 
-        if (Pickup is null)
-            return;
-
-        Particles.Stop(Pickup.GameObject);
-
-        if (!Pickup.IsDestroyed)
-            Pickup.Destroy();
-
-        Pickup = null;
+        MaskSchematic.Destroy(Mask);
+        Mask = null;
     }
 
-    internal static Pickup Detach()
+    internal static SchematicObject Detach()
     {
         IsClaimable = false;
 
-        Pickup mask = Pickup;
-        Pickup = null;
-
-        if (mask != null)
-            Particles.Stop(mask.GameObject);
-
+        SchematicObject mask = Mask;
+        Mask = null;
         return mask;
     }
 
     internal static void Reset()
     {
-        ClearPickup();
+        ClearMask();
 
         if (_pedestal is { IsDestroyed: false })
             _pedestal.Destroy();
@@ -103,9 +86,6 @@ internal static class MaskPedestal
         BaseLocker pedestal = Object.Instantiate(lockerPrefab);
         pedestal.transform.SetPositionAndRotation(position, rotation);
 
-        if (pedestal.TryGetComponent(out StructurePositionSync sync))
-            sync.Start();
-
         NetworkServer.Spawn(pedestal.gameObject);
 
         Timing.CallDelayed(0.25f, () => Adopt(pedestal));
@@ -123,27 +103,10 @@ internal static class MaskPedestal
             return;
         }
 
-        Pickup mask = wrapper.Chambers[0].GetAllItems().FirstOrDefault(item => item.Type == ItemType.SCP1344);
-        if (mask == null)
-        {
-            LogManager.Error("Failed to find the SCP-1344 inside the SCP-035 pedestal.");
-            return;
-        }
+        foreach (Pickup item in wrapper.Chambers[0].GetAllItems())
+            item.Destroy();
 
         _pedestal = wrapper;
-        Pickup = mask;
-
-        if (Scp035.Singleton.Config.EnableParticles)
-            Decorate(mask);
-    }
-
-    internal static void Decorate(Pickup mask)
-    {
-        if (mask == null || mask.IsDestroyed)
-            return;
-
-        Color32 color = new(255, 0, 0, 255);
-        Particles.Highlight(mask.GameObject, color, LightShadows.None, 2f, 0.5f);
-        Particles.Field(mask.GameObject, color, new Vector3(0.5f, 0.5f, 0.5f), 0.1f, 40);
+        Mask = MaskSchematic.Spawn(pedestal.transform.TransformPoint(new Vector3(0f, 1.395f, 0.36f)), pedestal.transform.rotation);
     }
 }

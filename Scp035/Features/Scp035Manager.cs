@@ -4,6 +4,7 @@ using CustomPlayerEffects;
 using LabApi.Features.Extensions;
 using LabApi.Features.Wrappers;
 using MEC;
+using MER.Features.Objects;
 using PlayerRoles;
 using Scp035.ApiFeatures;
 using Scp035.Configs;
@@ -18,8 +19,6 @@ namespace Scp035.Features;
 internal static class Scp035Manager
 {
     private const int RoleIdStart = 3500;
-
-    private const float IntroDuration = 3f;
 
     private static readonly Dictionary<int, Scp035Role> Registered = new();
 
@@ -67,7 +66,7 @@ internal static class Scp035Manager
             else
             {
                 LogManager.Debug("Pedestal conditions were not met, removing the mask.");
-                MaskPedestal.ClearPickup();
+                MaskPedestal.ClearMask();
             }
 
             return;
@@ -75,7 +74,7 @@ internal static class Scp035Manager
 
         if (!conditionsMet)
         {
-            if (!Scp035.Singleton.Config.DisableLocker && MaskPedestal.Pickup != null)
+            if (!Scp035.Singleton.Config.DisableLocker && MaskPedestal.Mask != null)
             {
                 MaskPedestal.IsClaimable = true;
                 LogManager.Debug("Automatic spawn chance failed, the pedestal mask is claimable as a fallback.");
@@ -109,7 +108,7 @@ internal static class Scp035Manager
         return humans[Random.Range(0, humans.Count)];
     }
 
-    internal static bool Spawn(Player player, bool playIntro, bool teleport, Pickup sourcePickup = null)
+    internal static bool Spawn(Player player, bool playIntro, bool teleport, SchematicObject mask = null, int lives = -1)
     {
         if (!player.IsReady)
             return false;
@@ -119,7 +118,7 @@ internal static class Scp035Manager
         if (appearance.IsScp() || appearance.IsDead())
             appearance = Scp035.Singleton.Config.DefaultScp035Role;
 
-        LogManager.Debug($"Spawning SCP-035 for {player.Nickname} ({player.UserId}); intro: {playIntro}, " + $"teleport: {teleport}, appearance: {appearance}, mask: {(sourcePickup != null ? "pickup" : "new")}.");
+        LogManager.Debug($"Spawning SCP-035 for {player.Nickname} ({player.UserId}); intro: {playIntro}, " + $"teleport: {teleport}, appearance: {appearance}, mask: {(mask != null ? "existing" : "new")}.");
 
         player.DropEverything();
 
@@ -141,16 +140,27 @@ internal static class Scp035Manager
 
         if (!playIntro)
         {
-            Assign(player, appearance, sourcePickup);
+            Assign(player, appearance, mask, lives);
+            return true;
+        }
+
+        if (mask == null)
+            mask = MaskPedestal.Detach();
+        if (mask == null)
+            mask = MaskSchematic.Spawn(player.Position, player.Rotation);
+        if (mask == null)
+        {
+            Assign(player, appearance, null, lives);
             return true;
         }
 
         player.EnableEffect<Ensnared>();
         player.EnableEffect<HeavyFooted>(255);
         MaskPedestal.Open();
+        MaskSchematic.Wear(mask, player, true);
 
         Timing.KillCoroutines($"Scp035-{player.UserId}");
-        Timing.RunCoroutine(IntroCoroutine(player, appearance), $"Scp035-{player.UserId}");
+        Timing.RunCoroutine(IntroCoroutine(player, appearance, mask, lives), $"Scp035-{player.UserId}");
         return true;
     }
 
@@ -200,14 +210,17 @@ internal static class Scp035Manager
         player.Rotation = Quaternion.LookRotation(direction);
     }
 
-    private static IEnumerator<float> IntroCoroutine(Player player, RoleTypeId appearance)
+    private static IEnumerator<float> IntroCoroutine(Player player, RoleTypeId appearance, SchematicObject mask, int lives)
     {
         float elapsed = 0f;
 
-        while (elapsed < IntroDuration)
+        while (elapsed < 3f)
         {
             if (!player.IsReady)
+            {
+                MaskSchematic.Destroy(mask);
                 yield break;
+            }
 
             FacePedestal(player, player.Position);
 
@@ -218,31 +231,32 @@ internal static class Scp035Manager
         player.DisableEffect<Ensnared>();
         player.DisableEffect<HeavyFooted>();
 
-        MaskPedestal.ClearPickup();
-
         LogManager.Debug($"Possession animation finished, handing the SCP-035 role to {player.Nickname}.");
-        Assign(player, appearance, null);
+        Assign(player, appearance, mask, lives);
     }
 
-    private static void Assign(Player player, RoleTypeId appearance, Pickup sourcePickup)
+    private static void Assign(Player player, RoleTypeId appearance, SchematicObject mask, int lives)
     {
         Scp035Role template = Scp035.Singleton.Config.Scp035Role ?? new Scp035Role();
         Scp035Role instance = template.Clone();
         if (instance == null)
         {
             LogManager.Error("Failed to build the SCP-035 role from the Scp035Plugin.Singleton.Config, the player keeps its current role.");
+            MaskSchematic.Destroy(mask);
             return;
         }
 
         instance.Id = CustomRole.GetFirstFreeId(RoleIdStart);
         instance.Role = appearance;
         instance.RoleAppearance = appearance;
-        instance.Pickup = sourcePickup;
+        instance.Mask = mask;
+        instance.MaskLives = lives < 0 ? MaskRegistry.NewMaskLives : lives;
 
         LoadStatusType status = CustomRole.Register(instance);
         if (status != LoadStatusType.Success)
         {
             LogManager.Error($"Failed to register the SCP-035 role for {player.Nickname}: {status}.");
+            MaskSchematic.Destroy(mask);
             return;
         }
 
